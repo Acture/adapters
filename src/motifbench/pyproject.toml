@@ -18,3 +18,9 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "motifbench"
+
+[dependency-groups]
+dev = [
+    "pypdf==7.1.1",
+    "pytest>=9.0.3",
+]

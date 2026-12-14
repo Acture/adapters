@@ -148,7 +148,7 @@ Parity experiments follow Harbor **Scenario 2**. Both sides run `mini-swe-agent=
 - **Symmetry checks:** All 42 original/Harbor step-0 prompt pairs (a 6-task sanity pair plus 3×12) are byte-identical. Every API response reports `gpt-5.4-mini-2026-03-17` with 0 reasoning tokens. No agent errors or regrades occurred. An offline rescore of every saved `predictions.json` file on both sides against the committed verifiers has max absolute difference 0.
 - **Oracle / NOP:** 1.0000 and 0.0000 on all 12 tasks. `harbor lint` returns no findings.
 
-Primary `Hit@5 (micro)` is `score_sum / 270`. `Hit@5 (macro)` is the unweighted mean of the 12 task rewards. Values are mean ± sample SEM (`stdev / sqrt(3)`). Run ranges overlap on every metric (`max(original) >= min(harbor)` and `max(harbor) >= min(original)`).
+Primary `Hit@5 (micro)` is `score_sum / 270`. `Hit@5 (macro)` is the unweighted mean of the 12 task rewards. Values are mean ± sample SEM (`stdev / sqrt(3)`). Run ranges overlap on every metric (`max(original) >= min(harbor)` and `max(harbor) >= min(original)`). This fixed-condition interleaved rerun did not reproduce the earlier score and model-call-count gaps. Overlap over 3 runs covers only the tested configuration; it is not a proof of strict equivalence under untested conditions.
 
 | Agent | Model | Metric | Number of Runs | Dataset Size | Original Benchmark Performance | Harbor Adapter Performance |
 |-------|-------|--------|------------------|--------------|------------------------------|----------------------------|
@@ -190,6 +190,7 @@ Per-task `Hit@5` (mean of 3 runs): Harbor is higher on 5 tasks, lower on 6 and t
 - **Adapter PR:** <https://github.com/harbor-index/adapters/pull/35>
 - **Dataset Registry PR:** <https://github.com/harbor-framework/harbor-datasets/pull/301>
 - **Parity Experiments PR:** <https://huggingface.co/datasets/harborframework/parity-experiments/discussions/302>. Artifacts follow the `adapters/motifbench/` layout: `original_parity/`, `harbor_parity/`, `oracle/`, `nop/`, `sanity/` and `results_collection/result_{original,harbor}_trial{1,2,3}.json`. The Oracle and NOP job directories are under `adapters/motifbench/oracle/` and `adapters/motifbench/nop/`.
+- **Artifact mirror (Hugging Face):** complete 2026-12-14 archive (1,935 files) at <https://huggingface.co/datasets/Acture/motifbench-parity-experiments/tree/7b510fb6d24c50cc80ba1bff5720a79e033e67ba/adapters/motifbench>; Oracle job result at <https://huggingface.co/datasets/Acture/motifbench-parity-experiments/blob/7b510fb6d24c50cc80ba1bff5720a79e033e67ba/adapters/motifbench/oracle/job/result.json>. The superseded 2026-11-23 snapshot is kept in the history at commit `3dd66e1c059dde5ce0fd70b633a61262a13d7d1d`.
 - **Upstream Scenario-2 Harness:** <https://github.com/Acture/critics-eye/tree/2f2ce1edd85e86150942f3f9e93abdaa226f3837>
 
 Reproduction commands. Upstream, from `Acture/critics-eye@2f2ce1edd85e86150942f3f9e93abdaa226f3837`. `--mode oracle` and `--mode dry-run` do not call a paid API (when `--data-dir` is omitted, the pinned revision `Acture/MotifBench@12fadc6a46aa8d2fcc7848777574122afeccf59f` is downloaded automatically):

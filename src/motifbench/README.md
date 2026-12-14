@@ -110,7 +110,7 @@ harbor run -p datasets/motifbench -a <agent_name> -m "<model_name>"
 harbor trial start -p datasets/motifbench/macbeth-act1-s1-s2 -a oracle
 
 # Single task with the parity agent (the pinned job is run_motifbench_parity.yaml)
-harbor trial start -p datasets/motifbench/macbeth-act1-s1-s2 -a mini-swe-agent -m "openai/gpt-5.4-mini"
+harbor trial start -p datasets/motifbench/macbeth-act1-s1-s2 -a mini-swe-agent -m "openai/gpt-5.4-mini-2026-03-17"
 ```
 
 ## Usage: Create Task Directories
@@ -140,23 +140,59 @@ Available flags:
 
 ## Comparison with Original Benchmark (Parity)
 
-Parity experiments follow Harbor **Scenario 2**. Both sides run `mini-swe-agent==2.2.8` with `openai/gpt-5.4-mini` through LiteLLM chat completions (`model_api_format = openai_chat_completions`). They read the same cleaned export (`macbeth_full.txt`, `macbeth_full.pdf`, `motifs_clean.json`, `macbeth_clean.jsonl`) and the same rendered `instruction.md`, whose read-only inputs are `/app/macbeth.txt`, `/app/macbeth.pdf`, `/app/motifs.json`, and `/app/queries.json`. The upstream runner is `scripts/motifbench_harbor/run_parity_mini_swe_agent.py` in the Critic's Eye repository (`Acture/critics-eye@harbor-parity`). It rebuilds the Harbor tasks, stages those `/app` inputs, scores with `scripts/motifbench_harbor/evaluate.py` (`Hit@5`, `Hit@1`, `Hit@10`, `MRR@20`, `nDCG@10`, and micro-averaged `Hit@5`), and writes `result_original_trial{n}.json` plus a mean ± sample SEM summary. The deterministic oracle path scores **1.0000** on all 12 scene-group tasks / 270 queries, and the NOP path scores **0.0000** (`harbor lint` empty).
+Parity experiments follow Harbor **Scenario 2**. Both sides run `mini-swe-agent==2.2.8` with the dated snapshot `openai/gpt-5.4-mini-2026-03-17` and `reasoning_effort: none`, through LiteLLM chat completions (`model_api_format = openai_chat_completions`) against the official OpenAI endpoint, with an 1800 s agent timeout and concurrency 3. They read the same cleaned export (`macbeth_full.txt`, `macbeth_full.pdf`, `motifs_clean.json`, `macbeth_clean.jsonl`) and the same rendered `instruction.md`, whose read-only inputs are `/app/macbeth.txt`, `/app/macbeth.pdf`, `/app/motifs.json`, and `/app/queries.json`.
 
-Primary `Hit@5 (micro)` is `score_sum / 270`. `Hit@5 (macro)` is the unweighted mean of the 12 task rewards. Sample SEM is `stdev / sqrt(3)`. The two micro ranges overlap (`max(original) >= min(harbor)` and `max(harbor) >= min(original)`). Offline rescore of all 36 Harbor `predictions.json` files matches `reward.json` with max absolute difference 0. Harbor run 3's agent trials are the paid source; its verifier rewards come from `harbor jobs regrade` after the separate-verifier no-network probe failed under load. Agent predictions were not rerun.
+- **Original side:** `scripts/motifbench_harbor/run_parity_mini_swe_agent.py` from [`Acture/critics-eye@2f2ce1edd85e86150942f3f9e93abdaa226f3837`](https://github.com/Acture/critics-eye/tree/2f2ce1edd85e86150942f3f9e93abdaa226f3837). It rebuilds the Harbor tasks, stages the `/app` inputs, scores with `scripts/motifbench_harbor/evaluate.py`, and writes `result_original_trial{n}.json`.
+- **Harbor side:** Harbor 0.27.0 installed from PyPI (`uv tool install harbor`), running `src/motifbench/run_motifbench_parity.yaml`.
+- **Protocol:** 3 runs per side over all 12 scene-group tasks (270 queries), interleaved original → Harbor.
+- **Symmetry checks:** All 42 original/Harbor step-0 prompt pairs (a 6-task sanity pair plus 3×12) are byte-identical. Every API response reports `gpt-5.4-mini-2026-03-17` with 0 reasoning tokens. No agent errors or regrades occurred. An offline rescore of every saved `predictions.json` file on both sides against the committed verifiers has max absolute difference 0.
+- **Oracle / NOP:** 1.0000 and 0.0000 on all 12 tasks. `harbor lint` returns no findings.
+
+Primary `Hit@5 (micro)` is `score_sum / 270`. `Hit@5 (macro)` is the unweighted mean of the 12 task rewards. Values are mean ± sample SEM (`stdev / sqrt(3)`). Run ranges overlap on every metric (`max(original) >= min(harbor)` and `max(harbor) >= min(original)`).
 
 | Agent | Model | Metric | Number of Runs | Dataset Size | Original Benchmark Performance | Harbor Adapter Performance |
 |-------|-------|--------|------------------|--------------|------------------------------|----------------------------|
-| mini-swe-agent@2.2.8 | openai/gpt-5.4-mini | Hit@5 (micro) | 3 | 12 (270 queries) | 0.2901 +/- 0.0193 | 0.2593 +/- 0.0119 |
-| mini-swe-agent@2.2.8 | openai/gpt-5.4-mini | Hit@5 (macro) | 3 | 12 (270 queries) | 0.2977 +/- 0.0197 | 0.2663 +/- 0.0095 |
+| mini-swe-agent@2.2.8 | openai/gpt-5.4-mini-2026-03-17 | Hit@5 (micro) | 3 | 12 (100%, 270 queries) | 0.2593 ± 0.0161 | 0.2568 ± 0.0045 |
+| mini-swe-agent@2.2.8 | openai/gpt-5.4-mini-2026-03-17 | Hit@1 (micro) | 3 | 12 (100%, 270 queries) | 0.0716 ± 0.0049 | 0.0790 ± 0.0033 |
+| mini-swe-agent@2.2.8 | openai/gpt-5.4-mini-2026-03-17 | Hit@10 (micro) | 3 | 12 (100%, 270 queries) | 0.2642 ± 0.0173 | 0.2568 ± 0.0045 |
+| mini-swe-agent@2.2.8 | openai/gpt-5.4-mini-2026-03-17 | MRR@20 (micro) | 3 | 12 (100%, 270 queries) | 0.1413 ± 0.0064 | 0.1427 ± 0.0040 |
+| mini-swe-agent@2.2.8 | openai/gpt-5.4-mini-2026-03-17 | nDCG@10 (micro) | 3 | 12 (100%, 270 queries) | 0.1271 ± 0.0078 | 0.1273 ± 0.0042 |
+| mini-swe-agent@2.2.8 | openai/gpt-5.4-mini-2026-03-17 | Hit@5 (macro) | 3 | 12 (100%, 270 queries) | 0.2661 ± 0.0127 | 0.2618 ± 0.0083 |
 
-Original micro runs: 0.32222222222222224, 0.25555555555555554, 0.29259259259259257. Harbor micro runs: 0.2777777777777778, 0.23703703703703705, 0.26296296296296295. Query-weighted means over the same three runs: Hit@1 0.1074 +/- 0.0057 vs 0.0741 +/- 0.0021, Hit@10 0.2914 +/- 0.0203 vs 0.2617 +/- 0.0125, MRR@20 0.1735 +/- 0.0059 vs 0.1435 +/- 0.0056, nDCG@10 0.1547 +/- 0.0056 vs 0.1272 +/- 0.0044. Spend is original $0.68481615, Harbor $0.53542530, and a 2-task pilot $0.04940985 (combined $1.26965130).
+Per-run values (runs 1–3):
+
+| Metric | Original | Harbor |
+|--------|----------|--------|
+| Hit@5 (micro) | 0.2556, 0.2333, 0.2889 | 0.2481, 0.2630, 0.2593 |
+| Hit@1 (micro) | 0.0815, 0.0667, 0.0667 | 0.0741, 0.0852, 0.0778 |
+| Hit@10 (micro) | 0.2593, 0.2370, 0.2963 | 0.2481, 0.2630, 0.2593 |
+| MRR@20 (micro) | 0.1475, 0.1285, 0.1480 | 0.1382, 0.1506, 0.1394 |
+| nDCG@10 (micro) | 0.1282, 0.1130, 0.1400 | 0.1228, 0.1358, 0.1233 |
+| Hit@5 (macro) | 0.2685, 0.2430, 0.2869 | 0.2486, 0.2771, 0.2596 |
+
+Per-task `Hit@5` (mean of 3 runs): Harbor is higher on 5 tasks, lower on 6 and tied on 1. Per-task scores (13–36 queries each) vary widely between runs on both sides. For example, `macbeth-act1-s6-s7` ranges from 0.100 to 0.567 on the original side.
+
+| Task | Queries | Original | Harbor |
+|------|---------|----------|--------|
+| `macbeth-act1-s1-s2` | 13 | 0.256 | 0.308 |
+| `macbeth-act1-s3` | 26 | 0.205 | 0.128 |
+| `macbeth-act1-s4-s5` | 36 | 0.130 | 0.065 |
+| `macbeth-act1-s6-s7` | 30 | 0.300 | 0.478 |
+| `macbeth-act2-s1-s2` | 26 | 0.192 | 0.282 |
+| `macbeth-act2-s3-s4` | 17 | 0.176 | 0.196 |
+| `macbeth-act3-s1-s2` | 23 | 0.406 | 0.406 |
+| `macbeth-act3-s4-s6` | 21 | 0.444 | 0.333 |
+| `macbeth-act4-s1-s2` | 20 | 0.183 | 0.133 |
+| `macbeth-act4-s3` | 17 | 0.314 | 0.255 |
+| `macbeth-act5-s1-s3` | 18 | 0.296 | 0.296 |
+| `macbeth-act5-s4-s8` | 23 | 0.290 | 0.261 |
 
 - **Adapter PR:** <https://github.com/harbor-index/adapters/pull/35>
 - **Dataset Registry PR:** <https://github.com/harbor-framework/harbor-datasets/pull/301>
-- **Parity Experiments PR:** <https://huggingface.co/datasets/harborframework/parity-experiments/discussions/302> (complete 722-file mirror: <https://huggingface.co/datasets/Acture/motifbench-parity-experiments>)
-- **Upstream Scenario-2 Harness:** <https://github.com/Acture/critics-eye/tree/harbor-parity>
+- **Parity Experiments PR:** <https://huggingface.co/datasets/harborframework/parity-experiments/discussions/302>. Artifacts follow the `adapters/motifbench/` layout: `original_parity/`, `harbor_parity/`, `oracle/`, `nop/`, `sanity/` and `results_collection/result_{original,harbor}_trial{1,2,3}.json`. The Oracle and NOP job directories are under `adapters/motifbench/oracle/` and `adapters/motifbench/nop/`.
+- **Upstream Scenario-2 Harness:** <https://github.com/Acture/critics-eye/tree/2f2ce1edd85e86150942f3f9e93abdaa226f3837>
 
-Reproduction commands. Upstream, from `Acture/critics-eye@harbor-parity`. `--mode oracle` and `--mode dry-run` do not call a paid API (when `--data-dir` is omitted, the pinned revision `Acture/MotifBench@12fadc6a46aa8d2fcc7848777574122afeccf59f` is downloaded automatically):
+Reproduction commands. Upstream, from `Acture/critics-eye@2f2ce1edd85e86150942f3f9e93abdaa226f3837`. `--mode oracle` and `--mode dry-run` do not call a paid API (when `--data-dir` is omitted, the pinned revision `Acture/MotifBench@12fadc6a46aa8d2fcc7848777574122afeccf59f` is downloaded automatically):
 
 ```bash
 python3 scripts/motifbench_harbor/run_parity_mini_swe_agent.py \
@@ -167,11 +203,12 @@ python3 scripts/motifbench_harbor/run_parity_mini_swe_agent.py \
   --output-dir /tmp/motifbench-oracle
 ```
 
-`--mode dry-run` only stages `/app` and the instruction text. The paid path is `--mode mini-swe --model openai/gpt-5.4-mini --agent-version 2.2.8 --timeout-sec 1200 --concurrency 4`. Set the environment variable named `OPENAI_API_KEY` in the process environment before launching. Do not print it. Repeat `--output-dir` for `run1`, `run2`, and `run3`.
+`--mode dry-run` only stages `/app` and the instruction text. The paid path is `--mode mini-swe --split full --model openai/gpt-5.4-mini-2026-03-17 --reasoning-effort none --agent-version 2.2.8 --timeout-sec 1800 --concurrency 3`. Set the environment variable named `OPENAI_API_KEY` in the process environment before launching. Do not print it. Repeat `--output-dir` for `run1`, `run2`, and `run3`, interleaving with the Harbor runs.
 
 Harbor side, from this repository root, with the standalone Harbor CLI. The same environment variable is read through `model_api_key_name`:
 
 ```bash
+uv tool install harbor   # Harbor 0.27.0 from PyPI was used for the measured runs
 harbor run -c src/motifbench/run_motifbench_parity.yaml --job-name motifbench-parity-run1
 harbor run -c src/motifbench/run_motifbench_parity.yaml --job-name motifbench-parity-run2
 harbor run -c src/motifbench/run_motifbench_parity.yaml --job-name motifbench-parity-run3
@@ -183,12 +220,13 @@ harbor run -c src/motifbench/run_motifbench_parity.yaml --job-name motifbench-pa
 - **Partial observation:** Published criticism is selective rather than exhaustive; an unrecorded motif is not necessarily wrong. Accordingly, the primary metric is query-averaged **Hit@5** (top-5 recovery), which is monotonic under additional valid observations.
 - **Verifier isolation:** `task.toml` uses schema 1.3, `artifacts = ["/workspace/predictions.json"]`, and `[verifier] environment_mode = "separate"`. The agent environment does not set `network_mode`. The verifier environment sets `network_mode = "no-network"`. Harbor copies the artifact into the verifier container at `/workspace/predictions.json`; `tests/Dockerfile` bakes `test.sh`, `verifier.py`, and `ground_truth.json` into `/tests/` with no extra packages.
 - **Reward schema:** `verifier.py` writes `/logs/verifier/reward.json` with `"reward"` (`Hit@5`) as the alphabetically first key, alongside `score_hit_at_1`, `score_hit_at_5`, `score_hit_at_10`, `score_mrr_at_20`, `score_ndcg_at_10`, `score_sum`, and `total_queries`.
+- **`--split parity`:** For `scene-group` and `act` granularity, `--split parity` produces the same full task set as `--split full` (12 and 5 tasks). Only `--granularity query` samples: it selects a deterministic stratified subset of 50 queries (10 per Act). The reported parity uses `scene-group` with all 12 tasks.
 - **Licensing:** Primary text derives from the Folger Digital Edition of *Macbeth* (CC BY-NC 3.0); dataset release is CC BY-NC 4.0.
 
 ## Installation / Prerequisites
 
 - Docker installed and running
-- Standalone Harbor CLI, 0.27.0 or newer: `uv tool install "harbor>=0.27.0"`
+- Standalone Harbor CLI from PyPI: `uv tool install harbor` (parity measured with Harbor 0.27.0)
 - Python 3.12+ with `uv`:
   ```bash
   cd src/motifbench
@@ -221,4 +259,4 @@ This adapter is developed and maintained by [Xinyu Sun](mailto:sunxy23@m.fudan.e
 
 ## Acknowledgement
 
-The 3×12 parity runs plus the 2-task pilot used $1.26965130 of API spend (original $0.68481615, Harbor $0.53542530, pilot $0.04940985).
+API spend for the parity experiments was $1.20: the 3×12 parity runs cost $0.5083 on the original side and $0.5032 on Harbor, and a 6-task sanity pair cost $0.1886.

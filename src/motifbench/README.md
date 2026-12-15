@@ -14,7 +14,7 @@ MotifBench (from *Critic's Eye: Review-Grounded Graph Reasoning for Long-Form Mo
 
 ## What is MotifBench?
 
-Most long-context benchmarks evaluate **locating** an explicitly stated answer span, which CLI agents with `grep`/`rg` saturate easily. A literary motif is stated nowhere and its realizations rarely share vocabulary; recovering it requires **assembling** scattered, non-lexically-linked passages across the full work. MotifBench anchors ground truth in 26 works of published literary criticism rather than ad-hoc annotation and evaluates ranking via **Hit@5** (primary), **Hit@1**, **Hit@10**, **MRR@20**, and **nDCG@10**. On full-play *Macbeth*, frontier LLMs reach ~17–29% Hit@5.
+Most long-context benchmarks evaluate **locating** an explicitly stated answer span, which CLI agents with `grep`/`rg` saturate easily. A literary motif is stated nowhere and its realizations rarely share vocabulary; recovering it requires **assembling** scattered, non-lexically-linked passages across the full work. MotifBench anchors ground truth in 26 works of published literary criticism rather than ad-hoc annotation and evaluates ranking via **Hit@5** (primary), **Hit@1**, **Hit@10**, **MRR@20**, and **nDCG@10**. On the paper's 283-line *Macbeth* evaluation set (281 candidate motifs), the tested proprietary LLMs scored 17.0–21.6% Hit@5 zero-shot and 14.1–22.6% with retrieval augmentation ([Critic's Eye, Table 6](https://aclanthology.org/2026.findings-emnlp.470/)).
 
 ## Adapter Features
 
@@ -171,7 +171,7 @@ Per-run values (runs 1–3):
 | nDCG@10 (micro) | 0.1282, 0.1130, 0.1400 | 0.1228, 0.1358, 0.1233 |
 | Hit@5 (macro) | 0.2685, 0.2430, 0.2869 | 0.2486, 0.2771, 0.2596 |
 
-Per-task `Hit@5` (mean of 3 runs): Harbor is higher on 5 tasks, lower on 6 and tied on 1. Per-task scores (13–36 queries each) vary widely between runs on both sides. For example, `macbeth-act1-s6-s7` ranges from 0.100 to 0.567 on the original side.
+Per-task `Hit@5` (exact hit totals across 3 runs): Harbor wins on 4 tasks, the original wins on 6, and 2 tie. Per-task scores (13–36 queries each) vary widely between runs on both sides. For example, `macbeth-act1-s6-s7` ranges from 0.100 to 0.567 on the original side.
 
 | Task | Queries | Original | Harbor |
 |------|---------|----------|--------|
@@ -218,7 +218,8 @@ harbor run -c src/motifbench/run_motifbench_parity.yaml --job-name motifbench-pa
 
 ## Notes & Caveats
 
-- **Anti-leakage sanitization:** From the 277 raw motifs and 585 line rows in `Acture/MotifBench` (`macbeth/macbeth.jsonl`), the cleaning pipeline removes 19 motifs containing explicit Act/Scene/Line citations, 40 passage-pointer descriptors (e.g., `"the passage at 1.2.40"`, `"the line 'he loves us not'"`), and 60 local-window (±15 lines) verbatim 3-gram pairs. This yields 218 motifs, 270 query lines, and 449 pairs with 96.4% zero content-word overlap and 36.5% >50-line dispersion.
+- **Anti-leakage sanitization:** From the 277 raw motifs and 585 line rows in `Acture/MotifBench` (`macbeth/macbeth.jsonl`), the cleaning pipeline removes 19 motifs containing explicit Act/Scene/Line citations, 40 passage-pointer descriptors (e.g., `"the passage at 1.2.40"`, `"the line 'he loves us not'"`), and 60 local-window (±15 lines) verbatim 3-gram pairs. This yields 218 motifs, 270 query lines, and 449 pairs with 96.4% zero content-word overlap and 36.5% >50-line dispersion. The scrub missed `motif_28`'s citation `(iv.iii.138–39)`; the export stays pinned so both parity sides keep identical inputs.
+- **Frequency baseline:** For each task, predicting the five most frequent gold motifs from the other 11 tasks for every line scores **126/270 = 0.467 Hit@5**, above both parity sides. Much of Hit@5 on this sanitized split is reachable from motif frequency alone. Parity compares the two harnesses, not model ability.
 - **Partial observation:** Published criticism is selective rather than exhaustive; an unrecorded motif is not necessarily wrong. Accordingly, the primary metric is query-averaged **Hit@5** (top-5 recovery), which is monotonic under additional valid observations.
 - **Verifier isolation:** `task.toml` uses schema 1.3, `artifacts = ["/workspace/predictions.json"]`, and `[verifier] environment_mode = "separate"`. The agent environment does not set `network_mode`. The verifier environment sets `network_mode = "no-network"`. Harbor copies the artifact into the verifier container at `/workspace/predictions.json`; `tests/Dockerfile` bakes `test.sh`, `verifier.py`, and `ground_truth.json` into `/tests/` with no extra packages.
 - **Reward schema:** `verifier.py` writes `/logs/verifier/reward.json` with `"reward"` (`Hit@5`) as the alphabetically first key, alongside `score_hit_at_1`, `score_hit_at_5`, `score_hit_at_10`, `score_mrr_at_20`, `score_ndcg_at_10`, `score_sum`, and `total_queries`.

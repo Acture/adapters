@@ -25,7 +25,7 @@ def _load_predictions() -> tuple[dict[str, list[str]], str | None]:
         return {}, f"Missing predictions file at {PREDICTIONS_PATH}"
     try:
         raw = json.loads(PREDICTIONS_PATH.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         return {}, f"Invalid JSON in {PREDICTIONS_PATH}: {exc}"
     if not isinstance(raw, dict):
         return (

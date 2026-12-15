@@ -71,6 +71,12 @@ def test_emits_dataset_metric(
     [
         pytest.param(None, True, None, id="corrupt-ground-truth"),
         pytest.param(b"\xff\xfe\x00\x80", False, "Invalid JSON", id="non-utf8"),
+        pytest.param(
+            b'{"line":' + b"[" * 100_000 + b"]" * 100_000 + b"}",
+            False,
+            "recursion depth exceeded",
+            id="deeply-nested-json",
+        ),
         pytest.param(None, False, "Missing predictions file", id="no-op"),
     ],
 )

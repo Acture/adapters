@@ -5,12 +5,16 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import stat
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
 import pytest
 from pypdf import PdfReader
 
+from motifbench import metric
 from motifbench.adapter import PDF_TITLE, MotifBenchAdapter, clean_pdf_metadata
 
 
@@ -19,7 +23,9 @@ def generated(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> tuple[MotifBenchAdapter, list[Path]]:
     adapter = MotifBenchAdapter(
-        tmp_path_factory.mktemp("datasets") / "motifbench", overwrite=True
+        tmp_path_factory.mktemp("datasets") / "motifbench",
+        cache_dir=tmp_path_factory.mktemp("cache"),
+        overwrite=True,
     )
     task_dirs = adapter.run()
     return adapter, task_dirs
@@ -37,6 +43,88 @@ def test_generates_twelve_scene_group_tasks(
         )
         total += len(queries)
     assert total == 270
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file permissions")
+def test_downloaded_play_is_readable_by_others(
+    generated: tuple[MotifBenchAdapter, list[Path]],
+) -> None:
+    _, task_dirs = generated
+    play = task_dirs[0] / "environment" / "macbeth.txt"
+    assert (
+        play.stat().st_mode & stat.S_IROTH
+    ), "A non-root, non-owner user must be able to read the play"
+
+
+def test_emits_dataset_metric(
+    generated: tuple[MotifBenchAdapter, list[Path]],
+) -> None:
+    adapter, _ = generated
+    assert (adapter.output_dir / "metric.py").read_bytes() == Path(
+        metric.__file__
+    ).read_bytes()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux verifier shell entry point")
+@pytest.mark.parametrize(
+    ("predictions", "corrupt_ground_truth", "load_error"),
+    [
+        pytest.param(None, True, None, id="corrupt-ground-truth"),
+        pytest.param(b"\xff\xfe\x00\x80", False, "Invalid JSON", id="non-utf8"),
+        pytest.param(None, False, "Missing predictions file", id="no-op"),
+    ],
+)
+def test_verifier_entry_point(
+    generated: tuple[MotifBenchAdapter, list[Path]],
+    tmp_path: Path,
+    predictions: bytes | None,
+    corrupt_ground_truth: bool,
+    load_error: str | None,
+) -> None:
+    _, task_dirs = generated
+    source = task_dirs[0] / "tests"
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    # Relocate container paths to run the generated shell entry point without Docker.
+    for name in ("test.sh", "verifier.py"):
+        text = (source / name).read_text(encoding="utf-8")
+        for mount in ("/logs/verifier", "/tests", "/workspace"):
+            text = text.replace(mount, f".{mount}")
+        (tests_dir / name).write_text(text, encoding="utf-8")
+    ground_truth = json.loads(
+        (source / "ground_truth.json").read_text(encoding="utf-8")
+    )
+    if corrupt_ground_truth:
+        del ground_truth["queries"][0]["line_id"]
+    (tests_dir / "ground_truth.json").write_text(
+        json.dumps(ground_truth), encoding="utf-8"
+    )
+    if predictions is not None:
+        workspace = tmp_path / "workspace"
+        workspace.mkdir()
+        (workspace / "predictions.json").write_bytes(predictions)
+
+    result = subprocess.run(
+        ["bash", "tests/test.sh"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    logs = tmp_path / "logs" / "verifier"
+    reward = logs / "reward.json"
+    if corrupt_ground_truth:
+        assert result.returncode != 0
+        assert "KeyError: 'line_id'" in result.stderr
+        assert not reward.exists()
+        assert not (logs / "reward.txt").exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        assert json.loads(reward.read_text(encoding="utf-8"))["reward"] == 0.0
+        details = json.loads(
+            (logs / "grading_details.json").read_text(encoding="utf-8")
+        )
+        assert load_error is not None and load_error in details["load_error"]
 
 
 def test_agent_visible_files_do_not_name_benchmark(

@@ -20,7 +20,7 @@ Most long-context benchmarks evaluate **locating** an explicitly stated answer s
 
 - **Zero-dependency adapter:** Pure Python standard library (`dependencies = []`); auto-downloads dataset assets from HuggingFace `Acture/MotifBench` pinned at revision `12fadc6a46aa8d2fcc7848777574122afeccf59f`, or reads a local export via `--data-dir`.
 - **Dual-format full play in workspace:** Mounts complete *Macbeth* as both `/app/macbeth.txt` and searchable `/app/macbeth.pdf` (with pinned `pypdf==7.1.1`) alongside `/app/motifs.json` and `/app/queries.json` under read-only `/app/`. The agent environment does not set `network_mode`, so Harbor can install `mini-swe-agent` and call the model API. Only the verifier environment sets `network_mode = "no-network"`.
-- **100% deterministic verifier:** Programmatic Python scoring (`tests/verifier.py`) with zero LLM-as-a-Judge dependency and fail-safe zero initialization. The verifier runs in a separate container (`environment_mode = "separate"`, `tests/Dockerfile`, no extra packages, `network_mode = "no-network"`) and reads the transferred artifact at `/workspace/predictions.json`.
+- **100% deterministic verifier:** Programmatic Python scoring (`tests/verifier.py`) with no LLM judge. Missing or unreadable submissions score zero; verifier errors before scoring completes leave no reward. The verifier runs in a separate container (`environment_mode = "separate"`, `tests/Dockerfile`, no extra packages, `network_mode = "no-network"`) and reads the transferred artifact at `/workspace/predictions.json`.
 - **Multi-granularity & parity support:** Supports `--granularity scene-group` (12 tasks, default), `act` (5 tasks), and `query` (270 tasks), plus `--split parity`, `--limit`, `--overwrite`, and `--task-ids`.
 - **Dataset-level micro aggregation:** Includes `src/motifbench/metric.py` to compute query-micro-averaged `Hit@5` across all 270 queries.
 
@@ -44,6 +44,7 @@ datasets/motifbench/
 │       ├── test.sh                 # Runs /tests/verifier.py
 │       ├── verifier.py             # Deterministic Hit@5 / Hit@1 / Hit@10 / MRR@20 / nDCG@10 scorer
 │       └── ground_truth.json       # Gold motif IDs per query line (baked into the verifier image)
+└── metric.py                       # Dataset-level query-micro Hit@5 aggregation
 ```
 
 Adapter code layout:

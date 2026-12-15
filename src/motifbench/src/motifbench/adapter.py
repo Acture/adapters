@@ -529,7 +529,7 @@ class MotifBenchAdapter:
 
         # 1. environment/: Dockerfile + full play (.txt & .pdf) + motifs.json + queries.json
         shutil.copy2(TEMPLATE_DIR / "environment/Dockerfile", env_dir / "Dockerfile")
-        shutil.copy2(assets["macbeth_full.txt"], env_dir / "macbeth.txt")
+        shutil.copyfile(assets["macbeth_full.txt"], env_dir / "macbeth.txt")
         (env_dir / "macbeth.pdf").write_bytes(
             clean_pdf_metadata(assets["macbeth_full.pdf"].read_bytes())
         )
@@ -615,6 +615,7 @@ class MotifBenchAdapter:
         specs = self._select(self._build_task_specs(records))
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(Path(__file__).parent / "metric.py", self.output_dir / "metric.py")
         generated: list[Path] = []
         for spec in specs:
             task_dir = self.output_dir / spec.task_id

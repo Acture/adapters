@@ -29,10 +29,10 @@ Most long-context benchmarks evaluate **locating** an explicitly stated answer s
 ```
 datasets/motifbench/
 ├── {task_id}/                      # e.g., macbeth-act1-s1-s2 ... macbeth-act5-s4-s8
-│   ├── task.toml                   # schema 1.3; separate verifier; artifact /workspace/predictions.json
+│   ├── task.toml                   # schema 1.3; agent user `agent`; separate verifier; artifact /workspace/predictions.json
 │   ├── instruction.md              # Agent instructions, schema, and query lines
 │   ├── environment/
-│   │   ├── Dockerfile              # python:3.13-slim + pypdf==7.1.1, read-only /app/
+│   │   ├── Dockerfile              # python:3.13-slim + pypdf==7.1.1, non-root `agent` owns /workspace, root-owned read-only /app/
 │   │   ├── macbeth.txt             # Complete play (2,456 lines, Folger anchors)
 │   │   ├── macbeth.pdf             # Complete play (searchable PDF)
 │   │   ├── motifs.json             # 218 cleaned candidate motifs
@@ -224,6 +224,7 @@ harbor run -c src/motifbench/run_motifbench_parity.yaml --job-name motifbench-pa
 - **Frequency baseline:** MotifBench draws every query from one play, so a few work-level motifs recur across all acts. Predicting the five most frequent gold motifs from the other 11 tasks therefore scores **126/270 = 0.467 Hit@5**, above both parity sides. This reflects the expected motif distribution of a single work rather than leakage; the benchmark's discriminative signal lies in recovering the less frequent, line-specific motifs. Parity compares the two harnesses, not model ability.
 - **Partial observation:** Published criticism is selective rather than exhaustive; an unrecorded motif is not necessarily wrong. Accordingly, the primary metric is query-averaged **Hit@5** (top-5 recovery), which is monotonic under additional valid observations.
 - **Verifier isolation:** `task.toml` uses schema 1.3, `artifacts = ["/workspace/predictions.json"]`, and `[verifier] environment_mode = "separate"`. The agent environment does not set `network_mode`. The verifier environment sets `network_mode = "no-network"`. Harbor copies the artifact into the verifier container at `/workspace/predictions.json`; `tests/Dockerfile` bakes `test.sh`, `verifier.py`, and `ground_truth.json` into `/tests/` with no extra packages.
+- **Non-root agent:** Following Harbor's `hello-world-non-root-user` example, `task.toml` sets `[agent] user = "agent"` and `[verifier] user = "root"`. The Dockerfile creates `agent` with a home directory and gives it `/workspace`; `/app` stays root-owned with write permission removed, so the agent cannot modify, chmod, replace, or delete the inputs. Harbor installs agents with root steps where needed and runs the agent, including the oracle's `solve.sh`, as `agent`. The verifier reads only `/tests/ground_truth.json` and the transferred `/workspace/predictions.json` in its own container. The reported Harbor-side parity runs predate this change and ran the agent as root; the inputs, instruction, and scoring are unchanged.
 - **Reward schema:** `verifier.py` writes `/logs/verifier/reward.json` with `"reward"` (`Hit@5`) as the alphabetically first key, alongside `score_hit_at_1`, `score_hit_at_5`, `score_hit_at_10`, `score_mrr_at_20`, `score_ndcg_at_10`, `score_sum`, and `total_queries`.
 - **`--split parity`:** For `scene-group` and `act` granularity, `--split parity` produces the same full task set as `--split full` (12 and 5 tasks). Only `--granularity query` samples: it selects a deterministic stratified subset of 50 queries (10 per Act). The reported parity uses `scene-group` with all 12 tasks.
 - **Licensing:** Primary text derives from the Folger Digital Edition of *Macbeth* (CC BY-NC 3.0); dataset release is CC BY-NC 4.0.

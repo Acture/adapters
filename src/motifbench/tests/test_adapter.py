@@ -60,9 +60,9 @@ def test_downloaded_play_is_readable_by_others(
 ) -> None:
     _, task_dirs = generated
     play = task_dirs[0] / "environment" / "macbeth.txt"
-    assert (
-        play.stat().st_mode & stat.S_IROTH
-    ), "A non-root, non-owner user must be able to read the play"
+    assert play.stat().st_mode & stat.S_IROTH, (
+        "A non-root, non-owner user must be able to read the play"
+    )
 
 
 def test_emits_dataset_metric(
@@ -207,6 +207,39 @@ def test_task_toml_parses_without_docs_comment(
         assert config["verifier"]["environment_mode"] == "separate"
         assert config["agent"]["timeout_sec"] == 1800.0
         assert config["task"]["description"]
+
+
+def test_agent_runs_as_non_root_user_with_read_only_app(
+    generated: tuple[MotifBenchAdapter, list[Path]],
+) -> None:
+    _, task_dirs = generated
+    for task_dir in task_dirs:
+        config = tomllib.loads((task_dir / "task.toml").read_text(encoding="utf-8"))
+        assert config["agent"]["user"] == "agent"
+        assert config["verifier"]["user"] == "root"
+        dockerfile = (task_dir / "environment" / "Dockerfile").read_text(
+            encoding="utf-8"
+        )
+        # Join continuation lines so each instruction is one logical line.
+        lines = [
+            line.strip()
+            for line in re.sub(r"\\\n\s*", " ", dockerfile).splitlines()
+            if line.strip()
+        ]
+        assert any(
+            "useradd --create-home --shell /bin/bash agent" in line for line in lines
+        )
+        chowns = [line for line in lines if "chown" in line]
+        assert chowns and all(
+            re.search(r"chown agent:agent /workspace\b", line) for line in chowns
+        )
+        assert not any("/app" in line for line in chowns)
+        assert not any(line.startswith("USER ") for line in lines)
+        app_copies = [
+            i for i, line in enumerate(lines) if re.match(r"COPY \S+ /app/", line)
+        ]
+        lock = lines.index("RUN chmod -R a+rX,a-w /app")
+        assert len(app_copies) == 4 and max(app_copies) < lock
 
 
 def test_filtered_rows_log_warning(

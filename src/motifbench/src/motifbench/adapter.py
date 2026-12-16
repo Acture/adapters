@@ -127,6 +127,44 @@ class TaskSpec:
     agent_timeout_sec: float
 
 
+# Act.scene.line passage reference, Roman or Arabic, with an optional line range:
+# `iv.iii.138–39`, `2.3.1-20`, `v.i.30 — 31`.
+_CITATION = r"\b(?:[ivxlcdm]+\.[ivxlcdm]+|\d+\.\d+)\.\d+(?:\s*[-–—]\s*\d+)?\b"
+# A parenthetical holding only citations is removed whole; any other citation is removed alone.
+_PASSAGE_CITATION = re.compile(
+    rf"\s*\(\s*{_CITATION}(?:\s*[,;]\s*{_CITATION})*\s*\)|\s*{_CITATION}",
+    re.IGNORECASE,
+)
+
+
+def strip_passage_citations(descriptor: str) -> str:
+    """Remove act.scene.line citations, which point straight at the queried line."""
+    return _PASSAGE_CITATION.sub("", descriptor).strip()
+
+
+def _sanitize_motifs(motifs: list[dict[str, str]]) -> list[dict[str, str]]:
+    sanitized = [
+        {**m, "descriptor": strip_passage_citations(m["descriptor"])} for m in motifs
+    ]
+    changed = [
+        m["motif_id"]
+        for m, s in zip(motifs, sanitized, strict=True)
+        if m["descriptor"] != s["descriptor"]
+    ]
+    descriptors = [m["descriptor"] for m in sanitized]
+    if not all(descriptors) or len(set(descriptors)) != len(descriptors):
+        raise ValueError(
+            "Stripping passage citations left an empty or duplicate motif descriptor"
+        )
+    if changed:
+        logger.info(
+            "Stripped passage citations from %d motif descriptor(s): %s",
+            len(changed),
+            ", ".join(changed),
+        )
+    return sanitized
+
+
 def _make_executable(path: Path) -> None:
     mode = path.stat().st_mode
     path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -345,7 +383,7 @@ class MotifBenchAdapter:
         self, assets: dict[str, Path]
     ) -> tuple[list[dict[str, str]], list[QueryRecord]]:
         raw_motifs = json.loads(assets["motifs_clean.json"].read_text(encoding="utf-8"))
-        motifs = cast(list[dict[str, str]], raw_motifs)
+        motifs = _sanitize_motifs(cast(list[dict[str, str]], raw_motifs))
         valid_motif_ids = {m["motif_id"] for m in motifs}
 
         rows = [

@@ -284,3 +284,61 @@ def test_output_example_carries_no_label_signal(
             )
             == example
         )
+
+
+# Independent of (and broader than) the adapter's strip pattern: any Roman or Arabic
+# act.scene.line reference, with `.` or `:` separators and optional spaces.
+_CITATION_DETECTOR = re.compile(
+    r"\b(?:[ivxlcdm]+|\d+)\s*[.:]\s*(?:[ivxlcdm]+|\d+)\s*[.:]\s*\d+", re.IGNORECASE
+)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            "macduff's confusion (iv.iii.138–39)",
+            "macduff's confusion",
+        ),
+        ("the knocking (2.3.1-20) at the gate", "the knocking at the gate"),
+        ("sleep imagery (II.ii.35; ii.ii.40)", "sleep imagery"),
+        ("the dagger speech at 2.1.33", "the dagger speech at"),
+        ("blood (cf. v.i.30 — 31) on the hand", "blood (cf.) on the hand"),
+        ("vaulting ambition (the spur)", "vaulting ambition (the spur)"),
+        (
+            "sound (e.g., the drowsy hums of the beetle)",
+            "sound (e.g., the drowsy hums of the beetle)",
+        ),
+    ],
+)
+def test_strip_passage_citations(raw: str, expected: str) -> None:
+    from motifbench import adapter as adapter_module
+
+    stripped = adapter_module.strip_passage_citations(raw)
+    assert stripped == expected
+    assert _CITATION_DETECTOR.search(stripped) is None
+
+
+def test_motif_descriptors_carry_no_passage_citation(
+    generated: tuple[MotifBenchAdapter, list[Path]],
+) -> None:
+    """No agent-visible descriptor can be matched to a query by its act.scene.line citation."""
+    adapter, task_dirs = generated
+    raw = json.loads(
+        adapter._resolve_assets()["motifs_clean.json"].read_text(encoding="utf-8")
+    )
+    raw_by_id = {m["motif_id"]: m["descriptor"] for m in raw}
+    assert any(_CITATION_DETECTOR.search(d) for d in raw_by_id.values())
+    for task_dir in task_dirs:
+        motifs = json.loads(
+            (task_dir / "environment" / "motifs.json").read_text(encoding="utf-8")
+        )
+        assert [m["motif_id"] for m in motifs] == list(raw_by_id)
+        descriptors = [m["descriptor"] for m in motifs]
+        assert len(set(descriptors)) == len(descriptors)
+        for m in motifs:
+            descriptor = m["descriptor"]
+            assert descriptor and descriptor == descriptor.strip(), m
+            assert _CITATION_DETECTOR.search(descriptor) is None, m
+            if _CITATION_DETECTOR.search(raw_by_id[m["motif_id"]]) is None:
+                assert descriptor == raw_by_id[m["motif_id"]]

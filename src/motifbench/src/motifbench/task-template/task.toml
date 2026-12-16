@@ -5,7 +5,7 @@ artifacts = ["/workspace/predictions.json"]
 
 [task]
 name = "critics-eye/motifbench__{task_id}"
-version = "1.0.0"
+version = "1.0"
 description = {description}
 authors = [
     {{ name = "Xinyu Sun", email = "sunxy23@m.fudan.edu.cn" }},

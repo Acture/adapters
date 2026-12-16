@@ -201,6 +201,8 @@ def test_task_toml_parses_without_docs_comment(
         assert raw.startswith('schema_version = "1.3"\n')
         assert "harborframework.com/docs" not in raw
         config = tomllib.loads(raw)
+        # Task-config schema version; docs/adapters.mdx requires exactly "1.0".
+        assert config["task"]["version"] == "1.0"
         assert config["artifacts"] == ["/workspace/predictions.json"]
         assert config["verifier"]["environment_mode"] == "separate"
         assert config["agent"]["timeout_sec"] == 1800.0

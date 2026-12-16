@@ -5,17 +5,26 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import stat
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import cast
 
 import pytest
 from pypdf import PdfReader
 
 from motifbench import metric
-from motifbench.adapter import PDF_TITLE, MotifBenchAdapter, clean_pdf_metadata
+from motifbench.adapter import (
+    PDF_TITLE,
+    TEMPLATE_DIR,
+    Granularity,
+    MotifBenchAdapter,
+    SplitMode,
+    clean_pdf_metadata,
+)
 
 
 @pytest.fixture(scope="module")
@@ -219,3 +228,57 @@ def test_filtered_rows_log_warning(
     with caplog.at_level(logging.WARNING):
         MotifBenchAdapter(tmp_path / "out", data_dir=data_dir, overwrite=True).run()
     assert any("not-a-real-motif" in record.getMessage() for record in caplog.records)
+
+
+def _example_predictions(instruction: str) -> dict[str, list[str]]:
+    match = re.search(
+        r"Example format[^\n]*:\s*```json\n(.*?)\n```", instruction, re.DOTALL
+    )
+    assert match is not None, "instruction has no example predictions block"
+    example = cast(dict[str, list[str]], json.loads(match.group(1)))
+    assert example and all(example.values())
+    return example
+
+
+def test_output_example_carries_no_label_signal(
+    generated: tuple[MotifBenchAdapter, list[Path]],
+) -> None:
+    """The shared output example names no query line and no real motif, at any granularity or split."""
+    adapter, task_dirs = generated
+    motifs, records = adapter._load_records(adapter._resolve_assets())
+    example = _example_predictions(
+        (TEMPLATE_DIR / "instruction.md")
+        .read_text(encoding="utf-8")
+        .format(
+            task_title="",
+            num_motifs=0,
+            num_queries=0,
+            timeout_minutes=0,
+            query_list_markdown="",
+        )
+    )
+    query_ids = {r.line_id for r in records}
+    assert len(query_ids) == 270
+    assert query_ids & example.keys() == set()
+    example_motifs = {m for ranked in example.values() for m in ranked}
+    assert example_motifs & {m["motif_id"] for m in motifs} == set()
+    granularities: tuple[Granularity, ...] = ("scene-group", "act", "query")
+    splits: tuple[SplitMode, ...] = ("full", "parity")
+    for granularity in granularities:
+        for split in splits:
+            specs = MotifBenchAdapter(
+                adapter.output_dir,
+                cache_dir=adapter.cache_dir,
+                granularity=granularity,
+                split=split,
+            )._build_task_specs(records)
+            assert specs, (granularity, split)
+            for spec in specs:
+                assert {q.line_id for q in spec.queries} & example.keys() == set()
+    for task_dir in task_dirs:
+        assert (
+            _example_predictions(
+                (task_dir / "instruction.md").read_text(encoding="utf-8")
+            )
+            == example
+        )

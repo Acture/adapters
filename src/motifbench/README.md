@@ -147,6 +147,7 @@ Parity experiments follow Harbor **Scenario 2**. Both sides run `mini-swe-agent=
 - **Harbor side:** Harbor 0.27.0 installed from PyPI (`uv tool install harbor`), running `src/motifbench/run_motifbench_parity.yaml`.
 - **Protocol:** 3 runs per side over all 12 scene-group tasks (270 queries), interleaved original → Harbor.
 - **Symmetry checks:** All 42 original/Harbor step-0 prompt pairs (a 6-task sanity pair plus 3×12) are byte-identical. Every API response reports `gpt-5.4-mini-2026-03-17` with 0 reasoning tokens. No agent errors or regrades occurred. An offline rescore of every saved `predictions.json` file on both sides against the committed verifiers has max absolute difference 0.
+- **Output example:** The parity runs used the earlier `instruction.md` output example, which exposed one gold label (`ftln-0004` → `motif_100`). No saved `ftln-0004` ranking in the six runs contains `motif_100`, so it earned no direct hits. The example now uses non-query line IDs and placeholder motif IDs.
 - **Oracle / NOP:** 1.0000 and 0.0000 on all 12 tasks. `harbor lint` returns no findings.
 
 Primary `Hit@5 (micro)` is `score_sum / 270`. `Hit@5 (macro)` is the unweighted mean of the 12 task rewards. Values are mean ± sample SEM (`stdev / sqrt(3)`). Run ranges overlap on every metric (`max(original) >= min(harbor)` and `max(harbor) >= min(original)`). This fixed-condition interleaved rerun did not reproduce the earlier score and model-call-count gaps. Overlap over 3 runs covers only the tested configuration; it is not a proof of strict equivalence under untested conditions.
@@ -238,7 +239,7 @@ harbor run -c src/motifbench/run_motifbench_parity.yaml --job-name motifbench-pa
 
 ## Troubleshooting
 
-- **Verifier reports `reward = 0.0` immediately:** Check `/logs/verifier/grading_details.json` for `load_error`. The separate verifier reads `/workspace/predictions.json`, the path declared in `artifacts`. Ensure the agent wrote a valid JSON object there keyed by `line_id` (e.g., `"ftln-0004"`) with lists of valid `motif_id` strings from `/app/motifs.json`.
+- **Verifier reports `reward = 0.0` immediately:** Check `/logs/verifier/grading_details.json` for `load_error`. The separate verifier reads `/workspace/predictions.json`, the path declared in `artifacts`. Ensure the agent wrote a valid JSON object there keyed by `line_id` (e.g., `"ftln-0001"`) with lists of valid `motif_id` strings from `/app/motifs.json`.
 - **HuggingFace download failure:** The default pin is `Acture/MotifBench` at `12fadc6a46aa8d2fcc7848777574122afeccf59f`. If that download fails, pass `--data-dir` pointing at a directory that contains `macbeth_full.txt`, `macbeth_full.pdf`, `macbeth_clean.jsonl`, and `motifs_clean.json`.
 
 ## Citation

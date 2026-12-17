@@ -242,6 +242,19 @@ def test_agent_runs_as_non_root_user_with_read_only_app(
         assert len(app_copies) == 4 and max(app_copies) < lock
 
 
+def test_agent_run_has_no_network_but_setup_keeps_baseline(
+    generated: tuple[MotifBenchAdapter, list[Path]],
+) -> None:
+    _, task_dirs = generated
+    for task_dir in task_dirs:
+        config = tomllib.loads((task_dir / "task.toml").read_text(encoding="utf-8"))
+        # Harbor applies [agent] only to agent.run() and adds the model API host;
+        # agent.setup() keeps the [environment] baseline so installs still work.
+        assert config["agent"]["network_mode"] == "no-network"
+        assert "network_mode" not in config["environment"]
+        assert config["verifier"]["environment"]["network_mode"] == "no-network"
+
+
 def test_filtered_rows_log_warning(
     generated: tuple[MotifBenchAdapter, list[Path]],
     tmp_path: Path,

@@ -78,22 +78,30 @@ def test_emits_dataset_metric(
 @pytest.mark.parametrize(
     ("predictions", "corrupt_ground_truth", "load_error"),
     [
-        pytest.param(None, True, None, id="corrupt-ground-truth"),
-        pytest.param(b"\xff\xfe\x00\x80", False, "Invalid JSON", id="non-utf8"),
+        pytest.param(None, "missing-key", None, id="corrupt-ground-truth"),
+        pytest.param(None, "huge-integer", None, id="huge-integer-ground-truth"),
+        pytest.param(b"\xff\xfe\x00\x80", None, "Invalid JSON", id="non-utf8"),
         pytest.param(
             b'{"line":' + b"[" * 100_000 + b"]" * 100_000 + b"}",
-            False,
+            None,
             "recursion depth exceeded",
             id="deeply-nested-json",
         ),
-        pytest.param(None, False, "Missing predictions file", id="no-op"),
+        # CPython raises a plain ValueError past 4,300 integer digits.
+        pytest.param(
+            b'{"unknown": ' + b"1" * 4_301 + b"}",
+            None,
+            "Invalid JSON",
+            id="huge-integer",
+        ),
+        pytest.param(None, None, "Missing predictions file", id="no-op"),
     ],
 )
 def test_verifier_entry_point(
     generated: tuple[MotifBenchAdapter, list[Path]],
     tmp_path: Path,
     predictions: bytes | None,
-    corrupt_ground_truth: bool,
+    corrupt_ground_truth: str | None,
     load_error: str | None,
 ) -> None:
     _, task_dirs = generated
@@ -109,11 +117,13 @@ def test_verifier_entry_point(
     ground_truth = json.loads(
         (source / "ground_truth.json").read_text(encoding="utf-8")
     )
-    if corrupt_ground_truth:
+    total_queries = len(ground_truth["queries"])
+    if corrupt_ground_truth == "missing-key":
         del ground_truth["queries"][0]["line_id"]
-    (tests_dir / "ground_truth.json").write_text(
-        json.dumps(ground_truth), encoding="utf-8"
-    )
+    gt_text = json.dumps(ground_truth)
+    if corrupt_ground_truth == "huge-integer":
+        gt_text = gt_text[:-1] + ', "unknown": ' + "1" * 4_301 + "}"
+    (tests_dir / "ground_truth.json").write_text(gt_text, encoding="utf-8")
     if predictions is not None:
         workspace = tmp_path / "workspace"
         workspace.mkdir()
@@ -129,13 +139,20 @@ def test_verifier_entry_point(
     logs = tmp_path / "logs" / "verifier"
     reward = logs / "reward.json"
     if corrupt_ground_truth:
+        # Trusted ground-truth errors must fail loudly, not score zero.
         assert result.returncode != 0
-        assert "KeyError: 'line_id'" in result.stderr
+        assert (
+            "KeyError: 'line_id'"
+            if corrupt_ground_truth == "missing-key"
+            else "ValueError: Exceeds the limit"
+        ) in result.stderr
         assert not reward.exists()
         assert not (logs / "reward.txt").exists()
     else:
         assert result.returncode == 0, result.stderr
-        assert json.loads(reward.read_text(encoding="utf-8"))["reward"] == 0.0
+        reward_payload = json.loads(reward.read_text(encoding="utf-8"))
+        assert reward_payload["reward"] == 0.0
+        assert reward_payload["total_queries"] == total_queries > 0
         details = json.loads(
             (logs / "grading_details.json").read_text(encoding="utf-8")
         )
